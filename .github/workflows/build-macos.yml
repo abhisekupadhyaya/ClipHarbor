@@ -1,0 +1,30 @@
+name: Build Clip Harbor
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build and package the app
+        run: |
+          swift --version
+          bash Scripts/build-app.sh
+          /usr/bin/lipo -verify_arch arm64 "dist/Clip Harbor.app/Contents/MacOS/ClipHarbor"
+          /usr/bin/ditto -c -k --keepParent "dist/Clip Harbor.app" "dist/ClipHarbor-macOS-arm64.zip"
+
+      - name: Upload the app ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/ClipHarbor-macOS-arm64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
