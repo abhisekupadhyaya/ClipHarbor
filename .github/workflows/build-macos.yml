@@ -18,7 +18,7 @@ jobs:
         run: |
           swift --version
           bash Scripts/build-app.sh
-          /usr/bin/lipo -verify_arch arm64 "dist/Clip Harbor.app/Contents/MacOS/ClipHarbor"
+          /usr/bin/lipo "dist/Clip Harbor.app/Contents/MacOS/ClipHarbor" -verify_arch arm64
           /usr/bin/ditto -c -k --keepParent "dist/Clip Harbor.app" "dist/ClipHarbor-macOS-arm64.zip"
 
       - name: Upload the app ZIP
