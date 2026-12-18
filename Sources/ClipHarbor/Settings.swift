@@ -3,7 +3,23 @@ import Carbon
 import ServiceManagement
 import SwiftUI
 
+private enum SettingsTab: String, CaseIterable {
+    case general, capture, shelf, shortcuts, integrations
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .capture: return "doc.on.clipboard"
+        case .shelf: return "rectangle.topthird.inset.filled"
+        case .shortcuts: return "keyboard"
+        case .integrations: return "cloud"
+        }
+    }
+}
+
 struct SettingsView: View {
+    @Environment(\.harbor) private var palette
+    @State private var tab = SettingsTab.general
     @ObservedObject var app: AppCoordinator
     @ObservedObject var library: Library
     let onboarding: Bool
@@ -18,38 +34,109 @@ struct SettingsView: View {
     var body: some View {
         Group {
             if onboarding {
-                VStack(alignment: .leading, spacing: 18) {
-                    Image(systemName: "square.on.square").font(.system(size: 35)).foregroundStyle(.teal)
-                    Text("Welcome to Clip Harbor").font(.largeTitle.bold())
-                    Text("Find an earlier copy and paste it into the app you’re using. Your history is stored on this Mac.")
-                        .font(.title3).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Picker("Clipboard Capture", selection: $automatic) {
-                        Text("Save eligible items as I copy").tag(true)
-                        Text("Save only when I use Capture Clipboard").tag(false)
-                    }.pickerStyle(.radioGroup)
-                    Text("Pause anytime from the menu bar. Recognizable secrets are skipped by default.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Button("Continue") { app.finishOnboarding(automatic: automatic) }
-                            .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    }
-                }.padding(34)
+                welcome
             } else {
-                TabView {
-                    general.tabItem { Label("General", systemImage: "gearshape") }
-                    capture.tabItem { Label("Capture", systemImage: "doc.on.clipboard") }
-                    shelf.tabItem { Label("Shelf", systemImage: "rectangle.topthird.inset.filled") }
-                    keys.tabItem { Label("Shortcuts", systemImage: "keyboard") }
-                    integrations.tabItem { Label("Integrations", systemImage: "cloud") }
-                }.padding(12)
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        ForEach(SettingsTab.allCases, id: \.self) { option in
+                            Button {
+                                recording = nil
+                                tab = option
+                            } label: {
+                                Label(option.rawValue.capitalized, systemImage: option.symbol)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(tab == option ? palette.accent : palette.secondary)
+                                    .frame(maxWidth: .infinity).frame(height: 34)
+                                    .background(tab == option ? palette.selection : .clear, in: RoundedRectangle(cornerRadius: 10))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityAddTraits(tab == option ? .isSelected : [])
+                        }
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    palette.line.frame(height: 1)
+                    Group {
+                        switch tab {
+                        case .general: general
+                        case .capture: capture
+                        case .shelf: shelf
+                        case .shortcuts: keys
+                        case .integrations: integrations
+                        }
+                    }.scrollContentBackground(.hidden)
+                }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.canvas)
+    }
+
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ClipStack().frame(maxWidth: .infinity)
+            VStack(spacing: 8) {
+                Text("Welcome to Clip Harbor").font(.system(size: 30, weight: .bold)).tracking(-0.9)
+                Text("Keep clipboard history on this Mac and find earlier copies with Quick Paste.")
+                    .font(.system(size: 14)).foregroundStyle(palette.secondary)
+            }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Clipboard capture").font(.headline)
+                Picker("Clipboard capture", selection: $automatic) {
+                    Text("Save eligible items as I copy").tag(true)
+                    Text("Save only when I use Capture Clipboard").tag(false)
+                }.labelsHidden().pickerStyle(.radioGroup)
+                Text("Pause anytime from the menu bar. Recognizable secrets are skipped by default.")
+                    .font(.callout).foregroundStyle(palette.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 15))
+            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(palette.line))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Appearance").font(.headline)
+                appearanceChoices
+            }
+            HStack {
+                Spacer()
+                Button("Continue") { app.finishOnboarding(automatic: automatic) }
+                    .buttonStyle(HarborButtonStyle(prominent: true)).keyboardShortcut(.defaultAction)
+            }
+        }.padding(.horizontal, 36).padding(.vertical, 18)
+    }
+
+    private var appearanceChoices: some View {
+        HStack(spacing: 12) {
+            ForEach(HarborAppearance.allCases, id: \.self) { mode in
+                let selected = mode == app.appearance
+                Button { app.appearance = mode } label: {
+                    VStack(spacing: 7) {
+                        ZStack {
+                            AppearanceSample(mode: mode == .system ? .light : mode)
+                            if mode == .system {
+                                AppearanceSample(mode: .dark)
+                                    .mask(HStack(spacing: 0) { Color.clear; Color.black })
+                            }
+                        }
+                        .frame(height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(selected ? palette.accent : palette.line, lineWidth: selected ? 2 : 1))
+                        HStack(spacing: 4) {
+                            if selected { Image(systemName: "checkmark.circle.fill") }
+                            Text(mode.title)
+                        }
+                        .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? palette.accent : Color.primary)
+                    }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(mode.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.padding(.vertical, 4)
     }
 
     private var general: some View {
         Form {
+            Section("Appearance") { appearanceChoices }
             Section("App") {
                 Toggle("Launch at Login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in
@@ -258,6 +345,36 @@ struct SettingsView: View {
     }
 }
 
+private struct AppearanceSample: View {
+    let mode: HarborAppearance
+
+    var body: some View {
+        let colors = HarborPalette(mode, scheme: .light)
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                Circle().fill(colors.accent).frame(width: 8, height: 8)
+                Capsule().fill(colors.secondary.opacity(0.5)).frame(width: 20, height: 3)
+                Capsule().fill(colors.secondary.opacity(0.5)).frame(width: 14, height: 3)
+            }
+            .frame(width: 36, height: 54).background(colors.rail)
+            colors.line.frame(width: 1)
+            VStack(spacing: 5) {
+                sampleRow(colors.selection, ink: colors.accent)
+                sampleRow(colors.well, ink: colors.secondary)
+            }.padding(8)
+        }.background(colors.canvas)
+    }
+
+    private func sampleRow(_ background: Color, ink: Color) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 2).fill(ink).frame(width: 8, height: 8)
+            Capsule().fill(ink.opacity(0.65)).frame(height: 3)
+        }
+        .padding(.horizontal, 5).frame(maxHeight: .infinity)
+        .background(background, in: RoundedRectangle(cornerRadius: 4))
+    }
+}
+
 private struct HotkeySetting: View {
     let name: String
     let action: String
@@ -334,6 +451,7 @@ private final class RecorderField: NSTextField {
 }
 
 struct WritingView: View {
+    @Environment(\.harbor) private var palette
     @ObservedObject var library: Library
     let clip: Clip
     let initial: String
@@ -345,7 +463,9 @@ struct WritingView: View {
             Text(clip.title).font(.headline).lineLimit(1)
             Text("Select text and open Writing Tools from the context menu on a supported Mac.")
                 .foregroundStyle(.secondary)
-            NativeEditor(text: $draft).border(.quaternary)
+            NativeEditor(text: $draft).background(palette.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.line))
             HStack {
                 Spacer()
                 Button("Close", action: close)
@@ -354,7 +474,7 @@ struct WritingView: View {
                     close()
                 }.buttonStyle(.borderedProminent).disabled(draft.isEmpty || draft == initial)
             }
-        }.padding(16).onAppear { draft = initial }
+        }.padding(20).background(palette.canvas).onAppear { draft = initial }
     }
 }
 
@@ -364,7 +484,9 @@ private struct NativeEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
         if let field = scroll.documentView as? NSTextView {
+            field.drawsBackground = false
             field.isRichText = false
             field.isEditable = true
             field.allowsUndo = true

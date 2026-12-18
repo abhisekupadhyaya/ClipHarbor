@@ -37,7 +37,13 @@ fi
 swift build --configuration "$configuration" --product ClipHarbor
 binary_dir="$(swift build --configuration "$configuration" --show-bin-path)"
 app="$PWD/dist/Clip Harbor.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+icon_work="$(mktemp -d)"
+trap 'rm -rf "$icon_work"' EXIT
+mkdir "$icon_work/AppIcon.iconset"
+MACOSX_DEPLOYMENT_TARGET=14.0 xcrun swiftc Sources/ClipHarbor/HarborMark.swift Scripts/RenderIcon.swift -o "$icon_work/render"
+"$icon_work/render" "$icon_work/AppIcon.iconset"
+iconutil -c icns "$icon_work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 install -m 755 "$binary_dir/ClipHarbor" "$app/Contents/MacOS/ClipHarbor"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$app/Contents/Info.plist"
@@ -45,8 +51,7 @@ install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 if [[ -n "$cloud_container" ]]; then
     /usr/libexec/PlistBuddy -c "Add :ClipHarborCloudContainer string $cloud_container" "$app/Contents/Info.plist"
     install -m 644 "$PROVISIONING_PROFILE" "$app/Contents/embedded.provisionprofile"
-    entitlement_file="$(mktemp "${TMPDIR:-/tmp}/clipharbor-entitlements.XXXXXX")"
-    trap 'unlink "$entitlement_file"' EXIT
+    entitlement_file="$icon_work/clipharbor.entitlements"
     cat > "$entitlement_file" <<ENTITLEMENTS
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

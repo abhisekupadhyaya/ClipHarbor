@@ -2,6 +2,8 @@
 
 Clip Harbor is a local-first clipboard manager for macOS 14 Sonoma and later. It runs in the menu bar and helps you find and paste earlier copies.
 
+![Top Shelf in OLED mode with a path, a note, a link, and a color](Docs/Shelf.png)
+
 ## Features
 
 - Search clipboard history by text, content type, source app, or collection.
@@ -30,6 +32,8 @@ The script creates a locally signed app for the architecture of the build Mac. `
 
 ## Use the app
 
+Click the paperclip in the menu bar and choose **Appearance**, or open **Settings → General** to switch between System, Light, Dark, and OLED. OLED uses black backgrounds and fine borders. Clip Harbor remembers the choice on this Mac.
+
 | Action | Default |
 | --- | --- |
 | Open Quick Paste | Control–Command–V |
@@ -44,7 +48,7 @@ The script creates a locally signed app for the architecture of the build Mac. `
 
 Start in automatic or manual capture mode. The menu bar provides Capture Clipboard, Pause/Resume, the Library, and Settings. In the Library, filter by content type, source app, pins, or collection. Use Command-click to select several clips and combine them in oldest-to-newest order. A text-only combined clip pastes as joined text. Mixed clips put their supported representations on the pasteboard, and the receiving app decides what to accept.
 
-Open **Settings → Shelf** to adjust the position for your camera cutout. The shelf opens on the screen under the pointer. Hover activation is optional. Click, drag, or use the shelf’s keyboard focus to navigate and retrieve clips.
+The shelf opens below the menu bar on the screen under the pointer, with pinned clips first. Use **Settings → Shelf** to adjust its position, enable hover activation, or choose what a click does. Scroll horizontally, use the chevrons, or press the left and right arrow keys to browse. Space toggles a preview, Return activates the selected clip, and Esc closes the shelf. You can also drag clips into another app or right-click for more actions.
 
 Use the **+** menu in the Library to write a Quick Note, pull text from an image, or sample a screen color. For saved text, the clip’s **More** menu opens the Writing Tools editor. Standard AppKit Writing Tools are available on Macs where the system supports them. Saving an edit creates another clip. [Apple Developer Documentation](https://developer.apple.com/documentation/appkit/customizing-writing-tools-behavior-for-system-views)
 
@@ -88,7 +92,11 @@ Choose **Share via Dropbox…** from a file or image clip, then confirm the uplo
 | `Sources/ClipHarbor/Models.swift` | Clip types, pasteboard representations, preferences, privacy rules |
 | `Sources/ClipHarbor/Library.swift` | Local persistence, search, OCR, retention, collections, reminders |
 | `Sources/ClipHarbor/SystemServices.swift` | Clipboard observation, direct paste, global shortcuts, expansion, folder monitoring |
-| `Sources/ClipHarbor/Views.swift` | Quick Paste, Top Shelf, and Library |
+| `Sources/ClipHarbor/Views.swift` | Quick Paste, Library, and clip previews |
+| `Sources/ClipHarbor/Shelf.swift` | Shelf layout, navigation, and cards |
+| `Sources/ClipHarbor/Appearance.swift` | Appearance modes and shared panel controls |
+| `Sources/ClipHarbor/ClipPresentation.swift` | Clip labels, path and link formatting, and badges |
+| `Sources/ClipHarbor/HarborMark.swift` | App icon and in-app mark |
 | `Sources/ClipHarbor/Settings.swift` | Onboarding, settings, shortcut recording, Writing Tools editor |
 | `Sources/ClipHarbor/Integrations.swift` | Opt-in CloudKit sync and Dropbox sharing |
 

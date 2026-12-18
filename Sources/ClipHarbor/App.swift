@@ -23,15 +23,15 @@ final class KeyPanel: NSPanel {
 
 @MainActor
 final class QuickSession: ObservableObject {
-    @Published var query = "" { didSet { if query != oldValue { selected = 0; preview = false } } }
-    @Published var selected = 0
+    @Published var query = "" { didSet { if query != oldValue { selected = nil; preview = false } } }
+    @Published var selected: UUID?
     @Published var preview = false
     var target: NSRunningApplication?
 
     func reset(target: NSRunningApplication?) {
         self.target = target
         query = ""
-        selected = 0
+        selected = nil
         preview = false
     }
 }
@@ -45,6 +45,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     lazy var cloud = CloudService(library: library)
     let shortcuts = ShortcutService()
     let quick = QuickSession()
+    let shelf = ShelfSession()
+    @Published var appearance = HarborAppearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system {
+        didSet {
+            UserDefaults.standard.set(appearance.rawValue, forKey: "appearance")
+            applyAppearance()
+            configureMenu()
+        }
+    }
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var quickPanel: KeyPanel?
     private var shelfPanel: KeyPanel?
@@ -69,12 +77,12 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     private var isTerminating = false
     @Published var shortcutConflicts: [String] = []
     @Published var requestedClip: UUID?
+    @Published private(set) var copiedClip: UUID?
+    private var copyFeedback: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        applyAppearance()
         lastExternalApp = NSWorkspace.shared.frontmostApplication
-        status.button?.image = NSImage(systemSymbolName: "square.on.square", accessibilityDescription: "Clip Harbor")
-        status.button?.image?.isTemplate = true
-        configureMenu()
         if Bundle.main.bundleURL.pathExtension == "app" {
             UNUserNotificationCenter.current().delegate = self
         }
@@ -97,7 +105,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
                 }
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            MainActor.assumeIsolated { self?.handleKey(event) == true ? nil : event }
+            let handled = MainActor.assumeIsolated { self?.handleKey(event) == true }
+            return handled ? nil : event
         }
         clipboard.start()
         timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
@@ -137,13 +146,20 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         if !expansion.configure(active: expansionEnabled) {
             library.notice = "Enable Accessibility and Input Monitoring, then toggle snippet expansion again."
         }
-        status.button?.image = NSImage(systemSymbolName: preferences.paused ? "pause.circle" : "square.on.square",
+        status.button?.image = NSImage(systemSymbolName: preferences.paused ? "pause.circle" : "paperclip",
                                        accessibilityDescription: preferences.paused ? "Clip Harbor, paused" : "Clip Harbor")
         status.button?.image?.isTemplate = true
         configureMenu(preferences)
         if !preferences.cloudSync { cloud.stop() }
         nextCloudCheck = .distantPast
         nextPrune = .distantPast
+    }
+
+    private func applyAppearance() {
+        NSApp.appearance = appearance.native
+        for window in [libraryWindow, settingsWindow].compactMap({ $0 }) + writingWindows {
+            window.backgroundColor = appearance == .oled ? .black : .windowBackgroundColor
+        }
     }
 
     private func configureMenu(_ preferences: Preferences? = nil) {
@@ -163,10 +179,24 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         menu.addItem(.separator())
         add("Capture Clipboard", #selector(menuCapture), enabled: prefs.configured && !prefs.paused)
         add(prefs.paused ? "Resume Capture" : "Pause Capture", #selector(menuPause), enabled: prefs.configured)
+        let appearanceMenu = NSMenu(title: "Appearance")
+        for option in HarborAppearance.allCases {
+            let item = appearanceMenu.addItem(withTitle: option.title, action: #selector(chooseAppearance(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = option.rawValue
+            item.state = option == appearance ? .on : .off
+        }
+        menu.addItem(withTitle: "Appearance", action: nil, keyEquivalent: "").submenu = appearanceMenu
         add("Settings…", #selector(menuSettings), key: ",")
         menu.addItem(.separator())
         add("Quit Clip Harbor", #selector(menuQuit), key: "q")
         status.menu = menu
+    }
+
+    @objc private func chooseAppearance(_ item: NSMenuItem) {
+        if let value = item.representedObject as? String, let mode = HarborAppearance(rawValue: value) {
+            appearance = mode
+        }
     }
 
     @objc private func menuQuick() { toggleQuick() }
@@ -207,36 +237,59 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        if let shelfPanel, shelfPanel.isVisible, event.window == shelfPanel, event.keyCode == 53 {
-            closeShelf()
-            return true
+        if let shelfPanel, shelfPanel.isVisible, event.window == shelfPanel {
+            if event.keyCode == 53 { closeShelf(); return true }
+            if event.modifierFlags.intersection([.option, .command, .control, .shift]).isEmpty {
+                switch event.keyCode {
+                case 123, 124:
+                    shelf.move(event.keyCode == 123 ? -1 : 1, in: library)
+                    return true
+                case 49:
+                    shelf.togglePreview(in: library)
+                    return true
+                case 36, 76:
+                    if let clip = shelf.current(in: library) { activateShelfClip(clip) }
+                    return true
+                default: break
+                }
+            }
         }
         guard event.window == quickPanel, quickPanel?.isVisible == true else { return false }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.intersection([.option, .command, .control, .shift])
         let results = quickResults
         switch event.keyCode {
         case 53: dismissQuick(restoreFocus: true)
-        case 125 where flags.isEmpty: quick.selected = min(max(0, results.count - 1), quick.selected + 1)
-        case 126 where flags.isEmpty: quick.selected = max(0, quick.selected - 1)
+        case 125, 126:
+            guard flags.isEmpty, !results.isEmpty else { return false }
+            let index = results.firstIndex { $0.id == quick.selected } ?? 0
+            let next = index + (event.keyCode == 125 ? 1 : -1)
+            quick.selected = results[min(max(0, next), results.count - 1)].id
         case 36, 76:
             if let clip = selectedQuickClip {
                 if flags.contains(.command) { copyFromQuick(clip, plain: flags.contains(.shift)) }
                 else { pasteFromQuick(clip, plain: flags.contains(.shift)) }
             }
-        case 35 where flags.contains(.command): quick.preview.toggle()
+        case 35 where flags.contains(.command):
+            quick.selected = selectedQuickClip?.id
+            quick.preview.toggle()
         default: return false
         }
         return true
     }
 
     var quickResults: [Clip] {
-        Array(library.results(query: quick.query, kind: nil, source: nil, collection: nil, pinned: false).prefix(150))
+        let matches = library.results(query: quick.query, kind: nil, source: nil, collection: nil, pinned: false)
+        var visible = Array(matches.prefix(150))
+        if let selected = quick.selected, !visible.contains(where: { $0.id == selected }),
+           let clip = matches.dropFirst(150).first(where: { $0.id == selected }) {
+            visible.append(clip)
+        }
+        return visible
     }
 
     var selectedQuickClip: Clip? {
-        let matches = quickResults
-        guard !matches.isEmpty else { return nil }
-        return matches[min(quick.selected, matches.count - 1)]
+        if let selected = quick.selected { return library.clip(selected) }
+        return quickResults.first
     }
 
     func toggleQuick() {
@@ -245,8 +298,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         closeShelf()
         quick.reset(target: currentTarget())
         let screen = pointerScreen
-        let panel = quickPanel ?? makePanel(size: NSSize(width: 570, height: 442), nonActivating: false)
-        panel.contentView = NSHostingView(rootView: QuickView(app: self, library: library, session: quick))
+        let panel = quickPanel ?? makePanel(size: NSSize(width: 570, height: 451), nonActivating: false)
+        panel.contentView = NSHostingView(rootView: QuickView(app: self, library: library, session: quick).harborTheme(self))
         panel.title = "Quick Paste"
         quickPanel = panel
         if let frame = screen?.visibleFrame {
@@ -302,20 +355,32 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
             if hover { return }
             dismissQuick(restoreFocus: true)
         }
-        let width = min(760, screen.visibleFrame.width - 18)
-        let height: CGFloat = 238
-        let screenFrame = screen.visibleFrame
-        let offset = CGFloat(library.preferences.shelfPosition) * (screenFrame.width - width - 16)
-        let frame = NSRect(x: screenFrame.minX + 8 + offset, y: screenFrame.maxY - height - 6, width: width, height: height)
+        let frame = shelfFrame(on: screen)
         let panel = shelfPanel ?? makePanel(size: frame.size, nonActivating: true)
         panel.title = "Top Shelf"
-        panel.contentView = NSHostingView(rootView: ShelfView(app: self, library: library))
+        shelf.reset()
+        panel.contentView = NSHostingView(rootView: ShelfView(app: self, library: library, session: shelf).harborTheme(self))
         panel.setFrame(frame, display: true)
         shelfPanel = panel
         shelfOpenedByHover = hover
         enteredHoverShelf = false
         hoverOpenedAt = .now
         if hover { panel.orderFrontRegardless() } else { panel.makeKeyAndOrderFront(nil) }
+    }
+
+    private func shelfFrame(on screen: NSScreen) -> NSRect {
+        ShelfLayout.frame(in: screen.visibleFrame, count: library.clips.count, position: library.preferences.shelfPosition)
+    }
+
+    func activateShelfClip(_ clip: Clip) {
+        shelf.selected = clip.id
+        if shelf.previewing || library.preferences.shelfClick == "Paste" {
+            useFromShelf(clip, paste: true)
+        } else if library.preferences.shelfClick == "Copy" {
+            useFromShelf(clip, paste: false)
+        } else {
+            shelf.previewing = true
+        }
     }
 
     func closeShelf() {
@@ -329,8 +394,18 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
             let target = currentTarget()
             closeShelf()
             clipboard.paste(clip, to: target)
-        } else if clipboard.copy(clip) != nil {
-            library.notice = "Clip copied."
+        } else {
+            copyWithFeedback(clip)
+        }
+    }
+
+    func copyWithFeedback(_ clip: Clip, plain: Bool = false) {
+        guard clipboard.copy(clip, plain: plain) != nil else { return }
+        copyFeedback?.cancel()
+        copiedClip = clip.id
+        copyFeedback = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { self?.copiedClip = nil }
         }
     }
 
@@ -360,7 +435,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         guard let screen = pointerScreen else { return }
         let frame = screen.frame
         let unavailableTop = frame.maxY - screen.visibleFrame.maxY
-        let center = frame.minX + frame.width * CGFloat(0.12 + 0.76 * library.preferences.shelfPosition)
+        let center = shelfFrame(on: screen).midX
         let nearEdge = abs(pointer.x - center) <= 75 && pointer.y >= frame.maxY - max(5, min(12, unavailableTop))
         if shelfOpenedByHover, let panel = shelfPanel, panel.isVisible {
             let inside = panel.frame.insetBy(dx: -14, dy: -12).contains(pointer)
@@ -379,8 +454,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         dismissQuick()
         closeShelf()
         if libraryWindow == nil {
-            libraryWindow = makeWindow("Clip Harbor", width: 1050, height: 680)
-            libraryWindow?.contentView = NSHostingView(rootView: LibraryView(app: self, library: library))
+            libraryWindow = makeWindow("Clip Harbor", width: 1100, height: 700)
+            libraryWindow?.contentView = NSHostingView(rootView: LibraryView(app: self, library: library).harborTheme(self))
             libraryWindow?.minSize = NSSize(width: 870, height: 510)
         }
         requestedClip = id
@@ -392,10 +467,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         dismissQuick()
         closeShelf()
         if settingsWindow == nil {
-            settingsWindow = makeWindow("Clip Harbor Settings", width: 630, height: 560)
-            settingsWindow?.minSize = NSSize(width: 590, height: 490)
+            settingsWindow = makeWindow("Clip Harbor Settings", width: 670, height: 618)
+            settingsWindow?.minSize = NSSize(width: 600, height: 530)
         }
-        settingsWindow?.contentView = NSHostingView(rootView: SettingsView(app: self, library: library, onboarding: onboarding))
+        settingsWindow?.contentView = NSHostingView(rootView: SettingsView(app: self, library: library, onboarding: onboarding).harborTheme(self))
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
@@ -413,7 +488,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
             return
         }
         let window = makeWindow("Writing Tools", width: 640, height: 440)
-        window.contentView = NSHostingView(rootView: WritingView(library: library, clip: clip, initial: text, close: { [weak window] in window?.close() }))
+        window.contentView = NSHostingView(rootView: WritingView(library: library, clip: clip, initial: text, close: { [weak window] in window?.close() }).harborTheme(self))
         window.isReleasedWhenClosed = false
         writingWindows.append(window)
         window.delegate = self
@@ -437,6 +512,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.title = title
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = appearance == .oled ? .black : .windowBackgroundColor
         window.isReleasedWhenClosed = false
         window.center()
         return window
@@ -446,10 +523,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         toastTask?.cancel()
         let panel = toastPanel ?? makePanel(size: NSSize(width: 365, height: 74), nonActivating: true)
         panel.ignoresMouseEvents = true
-        panel.contentView = NSHostingView(rootView:
-            Text(message).font(.callout.weight(.medium)).multilineTextAlignment(.center)
-                .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)))
+        panel.contentView = NSHostingView(rootView: HarborToast(message: message).harborTheme(self))
         if let frame = pointerScreen?.visibleFrame {
             panel.setFrameOrigin(NSPoint(x: frame.maxX - panel.frame.width - 18, y: frame.minY + 18))
         }

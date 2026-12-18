@@ -19,7 +19,7 @@ enum ClipKind: String, Codable, CaseIterable, Identifiable {
         case .screenshot: return "camera.viewfinder"
         case .file: return "doc"
         case .design: return "scribble.variable"
-        case .audio: return "waveform"
+        case .audio: return "music.note"
         case .video: return "film"
         case .combined: return "square.stack"
         }

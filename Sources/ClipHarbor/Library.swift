@@ -110,14 +110,14 @@ enum ImageAnalysis {
         }.value
     }
 
-    static func thumbnail(_ data: Data, maxPixels: Int) -> NSImage? {
+    static func thumbnail(_ data: Data, maxPixels: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: maxPixels
               ] as CFDictionary) else { return nil }
-        return NSImage(cgImage: image, size: .zero)
+        return image
     }
 }
 
@@ -216,11 +216,13 @@ final class Library: ObservableObject {
         if let image = thumbnails.object(forKey: key) { return image }
         guard let disk else { return nil }
         let id = clip.id
-        let image = await Task.detached(priority: .utility) {
-            guard let data = (try? disk.payload(id))?.imageData else { return nil as NSImage? }
+        let thumbnail = await Task.detached(priority: .utility) {
+            guard let data = (try? disk.payload(id))?.imageData else { return nil as CGImage? }
             return ImageAnalysis.thumbnail(data, maxPixels: size)
         }.value
-        if let image, records[id]?.clip != nil { thumbnails.setObject(image, forKey: key) }
+        guard let thumbnail, records[id]?.clip != nil else { return nil }
+        let image = NSImage(cgImage: thumbnail, size: .zero)
+        thumbnails.setObject(image, forKey: key)
         return image
     }
 
