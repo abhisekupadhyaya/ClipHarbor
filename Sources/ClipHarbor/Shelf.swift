@@ -399,11 +399,8 @@ private struct ShelfSearchField: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard window != nil else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let window = self.window, self.session?.searching == true else { return }
-                window.makeFirstResponder(self)
-            }
+            guard let window, session?.searching == true else { return }
+            window.makeFirstResponder(self)
         }
 
         func controlTextDidChange(_ notification: Notification) {

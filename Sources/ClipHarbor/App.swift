@@ -425,6 +425,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         shelfPanel?.makeKey()
         shelf.previewing = false
         shelf.searching = true
+        // Attach the editor before the next key event can arrive.
+        shelfPanel?.contentView?.layoutSubtreeIfNeeded()
     }
 
     func closeShelf() {
