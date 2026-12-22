@@ -2,7 +2,7 @@
 
 Clip Harbor is a local-first clipboard manager for macOS 14 Sonoma and later. It runs in the menu bar and helps you find and paste earlier copies.
 
-![Top Shelf in OLED mode with a path, a note, a link, and a color](Docs/Shelf.png)
+![Top Shelf in OLED mode with search, filters and clipboard previews](Docs/Shelf.png)
 
 ## Features
 
@@ -48,7 +48,14 @@ Click the paperclip in the menu bar and choose **Appearance**, or open **Setting
 
 Start in automatic or manual capture mode. The menu bar provides Capture Clipboard, Pause/Resume, the Library, and Settings. In the Library, filter by content type, source app, pins, or collection. Use Command-click to select several clips and combine them in oldest-to-newest order. A text-only combined clip pastes as joined text. Mixed clips put their supported representations on the pasteboard, and the receiving app decides what to accept.
 
-The shelf opens below the menu bar on the screen under the pointer, with pinned clips first. Use **Settings → Shelf** to adjust its position, enable hover activation, or choose what a click does. Scroll horizontally, use the chevrons, or press the left and right arrow keys to browse. Space toggles a preview, Return activates the selected clip, and Esc closes the shelf. You can also drag clips into another app or right-click for more actions.
+### Top Shelf
+
+Press **Control–Command–S** to open the shelf under the menu bar on the screen under the pointer. Pinned clips appear first. Use **Settings → Shelf** to adjust its position, enable hover activation, or choose what a click does.
+
+- Click **Search clipboard** or press **Command–F** to search your saved history. Choose a type, the pin, or a collection to narrow the results. The counts follow your search.
+- Press **Down** to leave the search field and select the first result. Scroll horizontally or use the chevrons or arrow keys to browse. **Space** toggles a preview and **Return** activates the selected clip.
+- Drag a clip into another app, or right-click to copy, paste, pin, or change its collections. Use **+** to create a collection in the Library.
+- Press **Esc** to leave a preview, clear an active search, or close the shelf.
 
 Use the **+** menu in the Library to write a Quick Note, pull text from an image, or sample a screen color. For saved text, the clip’s **More** menu opens the Writing Tools editor. Standard AppKit Writing Tools are available on Macs where the system supports them. Saving an edit creates another clip. [Apple Developer Documentation](https://developer.apple.com/documentation/appkit/customizing-writing-tools-behavior-for-system-views)
 
@@ -93,7 +100,9 @@ Choose **Share via Dropbox…** from a file or image clip, then confirm the uplo
 | `Sources/ClipHarbor/Library.swift` | Local persistence, search, OCR, retention, collections, reminders |
 | `Sources/ClipHarbor/SystemServices.swift` | Clipboard observation, direct paste, global shortcuts, expansion, folder monitoring |
 | `Sources/ClipHarbor/Views.swift` | Quick Paste, Library, and clip previews |
-| `Sources/ClipHarbor/Shelf.swift` | Shelf layout, navigation, and cards |
+| `Sources/ClipHarbor/Shelf.swift` | Shelf layout, controls, and preview |
+| `Sources/ClipHarbor/ShelfSession.swift` | Search results, filters, and keyboard selection |
+| `Sources/ClipHarbor/ShelfCard.swift` | Clip content, source icons, and timestamps |
 | `Sources/ClipHarbor/Appearance.swift` | Appearance modes and shared panel controls |
 | `Sources/ClipHarbor/ClipPresentation.swift` | Clip labels, path and link formatting, and badges |
 | `Sources/ClipHarbor/HarborMark.swift` | App icon and in-app mark |

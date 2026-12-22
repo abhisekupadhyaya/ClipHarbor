@@ -5,5 +5,8 @@ let package = Package(
     name: "ClipHarbor",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "ClipHarbor", targets: ["ClipHarbor"])],
-    targets: [.executableTarget(name: "ClipHarbor")]
+    targets: [
+        .executableTarget(name: "ClipHarbor"),
+        .testTarget(name: "ClipHarborTests", dependencies: ["ClipHarbor"])
+    ]
 )

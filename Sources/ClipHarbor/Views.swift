@@ -283,6 +283,15 @@ struct LibraryView: View {
                 selection = [id]
             }
         }
+        .onChange(of: app.libraryAction, initial: true) { _, action in
+            guard let action else { return }
+            app.libraryAction = nil
+            switch action {
+            case .note: draft = ""; note = true
+            case .captureText: textCapture = true
+            case .newCollection: newCollection()
+            }
+        }
         .onChange(of: displayed.map(\.id)) { _, ids in selection.formIntersection(ids) }
         .alert(editingCollection == nil ? "New Collection" : "Rename Collection", isPresented: $collectionDialog) {
             TextField("Collection name", text: $collectionText)
@@ -486,7 +495,7 @@ struct LibraryView: View {
                 Menu {
                     Button("Quick Note") { draft = ""; note = true }
                     Button("Capture Text from Image…") { textCapture = true }
-                    Button("Pick a Color…") { pickColor() }
+                    Button("Pick a Color…") { library.pickColor() }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 14, weight: .semibold))
                         .frame(width: 29, height: 29).foregroundStyle(.white)
@@ -706,16 +715,18 @@ struct LibraryView: View {
         reminderClip = nil
     }
 
-    private func pickColor() {
+    private func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
+        Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
+    }
+}
+
+extension Library {
+    func pickColor() {
         NSColorSampler().show { color in
             guard let rgb = color?.usingColorSpace(.sRGB) else { return }
             let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map { Int(($0 * 255).rounded()) }
             let value = String(format: "#%02X%02X%02X", components[0], components[1], components[2])
-            Task { @MainActor in library.saveText(value) }
+            Task { @MainActor in self.saveText(value) }
         }
-    }
-
-    private func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
-        Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
     }
 }

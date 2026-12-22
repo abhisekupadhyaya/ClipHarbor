@@ -179,7 +179,7 @@ final class Library: ObservableObject {
         records[record.id] = record
         updateIndex(record)
         if record.isDeleted {
-            for size in [128, 320, 1200] { thumbnails.removeObject(forKey: "\(record.id)-\(size)" as NSString) }
+            for size in [128, 320, 480, 1200] { thumbnails.removeObject(forKey: "\(record.id)-\(size)" as NSString) }
         }
     }
 
@@ -216,7 +216,7 @@ final class Library: ObservableObject {
         if let image = thumbnails.object(forKey: key) { return image }
         guard let disk else { return nil }
         let id = clip.id
-        let thumbnail = await Task.detached(priority: .utility) {
+        let thumbnail = await Task.detached(priority: .userInitiated) {
             guard let data = (try? disk.payload(id))?.imageData else { return nil as CGImage? }
             return ImageAnalysis.thumbnail(data, maxPixels: size)
         }.value

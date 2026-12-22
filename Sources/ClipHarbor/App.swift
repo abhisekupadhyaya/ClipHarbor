@@ -45,7 +45,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     lazy var cloud = CloudService(library: library)
     let shortcuts = ShortcutService()
     let quick = QuickSession()
-    let shelf = ShelfSession()
+    lazy var shelf = ShelfSession(library: library)
     @Published var appearance = HarborAppearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system {
         didSet {
             UserDefaults.standard.set(appearance.rawValue, forKey: "appearance")
@@ -77,6 +77,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     private var isTerminating = false
     @Published var shortcutConflicts: [String] = []
     @Published var requestedClip: UUID?
+    enum LibraryAction { case note, captureText, newCollection }
+    @Published var libraryAction: LibraryAction?
     @Published private(set) var copiedClip: UUID?
     private var copyFeedback: Task<Void, Never>?
 
@@ -238,17 +240,50 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
 
     private func handleKey(_ event: NSEvent) -> Bool {
         if let shelfPanel, shelfPanel.isVisible, event.window == shelfPanel {
-            if event.keyCode == 53 { closeShelf(); return true }
-            if event.modifierFlags.intersection([.option, .command, .control, .shift]).isEmpty {
+            let flags = event.modifierFlags.intersection([.option, .command, .control, .shift])
+            if shelf.searching, let editor = shelfPanel.firstResponder as? NSTextView {
+                if editor.hasMarkedText() { return false }
+                if flags == .command {
+                    switch event.charactersIgnoringModifiers {
+                    case "a", "f": editor.selectAll(nil)
+                    case "c": editor.copy(nil)
+                    case "x": editor.cut(nil)
+                    case "v": editor.pasteAsPlainText(nil)
+                    default: return false
+                    }
+                    return true
+                }
+            }
+            if event.keyCode == 53 {
+                if shelf.previewing { shelf.previewing = false }
+                else if shelf.searching || !shelf.query.isEmpty { shelf.clearSearch() }
+                else { closeShelf() }
+                return true
+            }
+            if flags == .command, event.charactersIgnoringModifiers == "f" {
+                focusShelfSearch()
+                return true
+            }
+            if flags.isEmpty {
+                // Let the field editor handle spaces, cursor movement and composed text.
+                if shelf.searching {
+                    guard [125, 36, 76].contains(event.keyCode) else { return false }
+                    guard !shelf.results.clips.isEmpty else { return true }
+                    shelf.selectFirst()
+                    if event.keyCode != 125, let clip = shelf.current {
+                        activateShelfClip(clip)
+                    }
+                    return true
+                }
                 switch event.keyCode {
                 case 123, 124:
-                    shelf.move(event.keyCode == 123 ? -1 : 1, in: library)
+                    shelf.move(event.keyCode == 123 ? -1 : 1)
                     return true
                 case 49:
-                    shelf.togglePreview(in: library)
+                    shelf.togglePreview()
                     return true
                 case 36, 76:
-                    if let clip = shelf.current(in: library) { activateShelfClip(clip) }
+                    if let clip = shelf.current { activateShelfClip(clip) }
                     return true
                 default: break
                 }
@@ -373,6 +408,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
     }
 
     func activateShelfClip(_ clip: Clip) {
+        shelf.searching = false
         shelf.selected = clip.id
         if shelf.previewing || library.preferences.shelfClick == "Paste" {
             useFromShelf(clip, paste: true)
@@ -381,6 +417,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         } else {
             shelf.previewing = true
         }
+    }
+
+    func focusShelfSearch() {
+        // Keep a hover-opened shelf visible while the user edits a search.
+        shelfOpenedByHover = false
+        shelfPanel?.makeKey()
+        shelf.previewing = false
+        shelf.searching = true
     }
 
     func closeShelf() {
@@ -450,7 +494,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
         lastHoverMouse = pointer
     }
 
-    func openLibrary(selecting id: UUID? = nil) {
+    func openLibrary(selecting id: UUID? = nil, action: LibraryAction? = nil) {
         dismissQuick()
         closeShelf()
         if libraryWindow == nil {
@@ -459,6 +503,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate, U
             libraryWindow?.minSize = NSSize(width: 870, height: 510)
         }
         requestedClip = id
+        libraryAction = action
         NSApp.activate(ignoringOtherApps: true)
         libraryWindow?.makeKeyAndOrderFront(nil)
     }
