@@ -26,7 +26,6 @@ struct ShelfView: View {
     @ObservedObject var session: ShelfSession
     @Environment(\.harbor) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var focusSearch: Bool
     @State private var appeared = false
 
     var body: some View {
@@ -109,16 +108,7 @@ struct ShelfView: View {
         HStack(spacing: 10) {
             if session.searching {
                 Image(systemName: "magnifyingglass").foregroundStyle(palette.accent)
-                TextField("Search clipboard", text: $session.query)
-                    .textFieldStyle(.plain)
-                    .focused($focusSearch)
-                    .task {
-                        await Task.yield()
-                        if session.searching { focusSearch = true }
-                    }
-                    .onChange(of: focusSearch) { _, focused in
-                        if !focused { session.searching = false }
-                    }
+                ShelfSearchField(session: session)
             } else {
                 Button(action: app.focusShelfSearch) {
                     HStack(spacing: 10) {
@@ -397,6 +387,49 @@ struct ShelfView: View {
         .padding(12)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(palette.line))
+    }
+}
+
+// A nonactivating panel needs to assign its field editor without activating the app.
+private struct ShelfSearchField: NSViewRepresentable {
+    let session: ShelfSession
+
+    final class Field: NSTextField, NSTextFieldDelegate {
+        weak var session: ShelfSession?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window, self.session?.searching == true else { return }
+                window.makeFirstResponder(self)
+            }
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            session?.query = stringValue
+        }
+    }
+
+    func makeNSView(context: Context) -> Field {
+        let field = Field(frame: .zero)
+        field.session = session
+        field.delegate = field
+        field.isBezeled = false
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 16)
+        field.usesSingleLineMode = true
+        field.placeholderString = "Search clipboard"
+        field.setAccessibilityLabel("Search clipboard")
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: Field, context: Context) {
+        if field.stringValue != session.query { field.stringValue = session.query }
     }
 }
 
